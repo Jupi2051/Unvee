@@ -1,0 +1,212 @@
+#!/usr/bin/env node
+// A stand-in for Unity's cm, for tests only. It follows the rules in Unity's CLI documentation
+// and the output formats of real cm, but it is not a substitute for trying a real workspace.
+const fs = require("node:fs");
+const path = require("node:path");
+
+const [command, ...rest] = process.argv.slice(2);
+const flags = rest.filter((a) => a.startsWith("-") && a !== "-");
+const args = rest.filter((a) => !a.startsWith("-") || a === "-");
+const flag = (name) => flags.find((f) => f.startsWith(name + "="))?.slice(name.length + 1);
+const fail = (message) => { process.stderr.write(message + "\n"); process.exit(1); };
+
+let root = process.cwd();
+while (!fs.existsSync(path.join(root, ".plastic"))) {
+  if (root === path.dirname(root)) fail(`${process.cwd()} is not in a workspace.`);
+  root = path.dirname(root);
+}
+const stateFile = path.join(root, ".plastic", "fake.json");
+const state = fs.existsSync(stateFile)
+  ? JSON.parse(fs.readFileSync(stateFile, "utf8"))
+  : { repo: "game", server: "studio@cloud", branch: "/main", cs: 0, next: 1, heads: { "/main": 0 }, trees: { 0: {} }, added: [], deleted: [], moved: {} };
+const save = () => fs.writeFileSync(stateFile, JSON.stringify(state));
+fs.appendFileSync(path.join(root, ".plastic", "calls.log"), JSON.stringify([command, ...rest]) + "\n");
+
+const abs = (rel) => path.join(root, rel);
+const relOf = (p) => path.relative(root, path.resolve(p)).split(path.sep).join("/");
+const tree = () => state.trees[state.cs];
+const parent = (rel) => (path.posix.dirname(rel) === "." ? undefined : path.posix.dirname(rel));
+
+function disk() {
+  const found = {};
+  const walk = (dir) => {
+    for (const e of fs.readdirSync(abs(dir), { withFileTypes: true })) {
+      const rel = dir ? `${dir}/${e.name}` : e.name;
+      if (rel === ".plastic") continue;
+      if (e.isDirectory()) { found[rel] = "DIR"; walk(rel); }
+      else found[rel] = fs.readFileSync(abs(rel)).toString("base64");
+    }
+  };
+  walk("");
+  return found;
+}
+
+function pending() {
+  const now = disk(), was = tree(), changes = [];
+  const add = (type, rel, old) => changes.push({ type, rel, old, dir: (now[rel] ?? was[rel]) === "DIR" });
+  const gone = new Set(Object.values(state.moved));
+  const missing = Object.keys(was).filter((r) => !(r in now) && !state.deleted.includes(r) && !gone.has(r));
+  for (const rel of state.deleted) add("DE", rel);
+  for (const [rel, content] of Object.entries(now)) {
+    if (state.moved[rel]) {
+      add("MV", rel, state.moved[rel]);
+      if (was[state.moved[rel]] !== content) add("CH", rel);
+    } else if (rel in was && !gone.has(rel)) {
+      if (was[rel] !== content) add("CH", rel);
+    } else if (state.added.includes(rel)) {
+      add("AD", rel);
+    } else {
+      const from = content === "DIR" ? -1 : missing.findIndex((m) => was[m] === content);
+      if (from >= 0) add("LM", rel, missing.splice(from, 1)[0]);
+      else add("PR", rel);
+    }
+  }
+  for (const rel of missing) add("LD", rel);
+  return changes;
+}
+
+const xml = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+const emit = (text) => { const out = flag("--xml") ?? flag("--file"); if (out) fs.writeFileSync(out, text); else process.stdout.write(text); };
+
+function writeTree(from, to) {
+  for (const rel of Object.keys(from).filter((r) => !(r in to)).sort().reverse()) {
+    if (from[rel] === "DIR") { try { fs.rmdirSync(abs(rel)); } catch { /* has private files */ } } else fs.rmSync(abs(rel), { force: true });
+  }
+  for (const rel of Object.keys(to).sort()) {
+    if (to[rel] === "DIR") fs.mkdirSync(abs(rel), { recursive: true });
+    else if (from[rel] !== to[rel]) fs.writeFileSync(abs(rel), Buffer.from(to[rel], "base64"));
+  }
+}
+
+const commands = {
+  status() {
+    if (process.env.FAKE_CM_BROKEN) fail("The client is not configured.");
+    const items = pending().map((c) => `    <Change>
+      <Type>${c.type}</Type>
+      <Path>${xml(abs(c.rel))}</Path>
+      ${c.old ? `<OldPath>${xml(abs(c.old))}</OldPath>` : "<OldPath />"}
+      <MergesInfo />
+      <RevisionType>${c.dir ? "enDirectory" : "enTextFile"}</RevisionType>
+    </Change>`).join("\n");
+    emit(`<?xml version="1.0" encoding="utf-8"?>
+<StatusOutput>
+  <WorkspaceStatus>
+    <Status>
+      <RepSpec>
+        <Server>${state.server}</Server>
+        <Name>${state.repo}</Name>
+      </RepSpec>
+      <Changeset>${state.cs}</Changeset>
+    </Status>
+  </WorkspaceStatus>
+  <WkConfigType>Branch</WkConfigType>
+  <WkConfigName>${state.branch}@${state.repo}@${state.server}</WkConfigName>
+  <Changes>
+${items}
+  </Changes>
+</StatusOutput>
+`);
+  },
+  find() {
+    emit(`<?xml version="1.0" encoding="utf-8" ?>\n<PLASTICQUERY>\n${Object.keys(state.heads).map((b) => `  <BRANCH>\n    <NAME>${b}</NAME>\n    <PARENT></PARENT>\n  </BRANCH>`).join("\n")}\n</PLASTICQUERY>\n`);
+  },
+  add() {
+    for (const arg of args) {
+      const rel = relOf(arg);
+      if (!fs.existsSync(abs(rel))) fail(`${arg} does not exist.`);
+      const wanted = [rel, ...(flags.includes("-R") ? Object.keys(disk()).filter((r) => r.startsWith(rel + "/")) : [])];
+      for (let up = parent(rel); up; up = parent(up)) if (!(up in tree())) wanted.push(up);
+      for (const w of wanted) if (!state.added.includes(w)) state.added.push(w);
+    }
+    save();
+  },
+  checkin() {
+    if (flags.includes("--private")) fail("Unvee should never pass --private");
+    const comment = flag("-commentsfile");
+    if (!comment || !fs.existsSync(comment)) fail("The comments file does not exist.");
+    if (state.heads[state.branch] !== state.cs) fail("The checkin needs a merge: there are new changes on the server. Update your workspace first.");
+    const paths = args[0] === "-" ? fs.readFileSync(0, "utf8").split("\n\n")[0].split("\n") : args;
+    const all = pending(), chosen = new Map();
+    for (const p of paths) {
+      const rel = relOf(p);
+      const own = all.filter((c) => c.rel === rel);
+      if (own.length === 0) fail(`${p} has no changes.`);
+      if (own.some((c) => c.type === "PR")) fail(`${p} is not under source control.`);
+      for (const c of all) if (c.type !== "PR" && (c.rel === rel || c.rel.startsWith(rel + "/"))) chosen.set(c.type + c.rel, c);
+    }
+    const next = { ...tree() }, now = disk();
+    for (const c of chosen.values()) {
+      if (c.type === "DE" || c.type === "LD") delete next[c.rel];
+      else { if (c.old) delete next[c.old]; next[c.rel] = now[c.rel]; }
+    }
+    for (const rel of Object.keys(next)) if (parent(rel) && !(parent(rel) in next)) fail(`The parent folder of ${rel} is not in the repository.`);
+    const rels = new Set([...chosen.values()].map((c) => c.rel));
+    state.added = state.added.filter((r) => !rels.has(r));
+    state.deleted = state.deleted.filter((r) => !rels.has(r));
+    for (const rel of rels) delete state.moved[rel];
+    state.cs = state.next++;
+    state.trees[state.cs] = next;
+    state.heads[state.branch] = state.cs;
+    (state.comments ??= {})[state.cs] = fs.readFileSync(comment, "utf8");
+    save();
+    process.stdout.write(`CHANGESET@#@cs:${state.cs}@br:${state.branch}@${state.repo}@${state.server}\n`);
+  },
+  undo() {
+    for (const arg of args) {
+      const rel = relOf(arg);
+      const targets = flags.includes("-r") ? [rel, ...Object.keys(tree()).filter((r) => r.startsWith(rel + "/")).sort()] : [rel];
+      for (const t of targets) {
+        if (state.added.includes(t)) { state.added = state.added.filter((r) => r !== t); continue; }
+        const source = state.moved[t] ?? t;
+        if (!(source in tree())) fail(`${arg} is not under source control.`);
+        if (state.moved[t]) { fs.rmSync(abs(t)); delete state.moved[t]; }
+        state.deleted = state.deleted.filter((r) => r !== source);
+        if (tree()[source] === "DIR") fs.mkdirSync(abs(source), { recursive: false === fs.existsSync(abs(source)) ? undefined : true });
+        else fs.writeFileSync(abs(source), Buffer.from(tree()[source], "base64")); // Fails when the folder is missing
+      }
+    }
+    save();
+  },
+  getfile() {
+    const m = /^serverpath:\/(.+)#cs:(\d+)@(.+)$/.exec(args[0]);
+    if (!m || m[3] !== `${state.repo}@${state.server}`) fail(`Wrong revision spec: ${args[0]}`);
+    const content = state.trees[m[2]]?.[m[1]];
+    if (content === undefined || content === "DIR") fail(`${m[1]} is not in changeset ${m[2]}.`);
+    fs.writeFileSync(flag("--file"), Buffer.from(content, "base64"));
+  },
+  branch() {
+    const name = args[1].replace(/^br:/, "");
+    if (args[0] !== "create" || !name.startsWith("/")) fail("Wrong branch spec");
+    if (name in state.heads) fail(`The branch ${name} already exists.`);
+    state.heads[name] = Number(flag("--changeset"));
+    save();
+  },
+  switch() {
+    const name = args[0].replace(/^br:/, "");
+    if (!(name in state.heads)) fail(`The branch ${name} does not exist.`);
+    if (pending().some((c) => c.type !== "PR")) fail("There are pending changes in the workspace.");
+    if (process.env.FAKE_CM_OLD && flags.includes("--noinput")) fail("Unexpected option --noinput");
+    const from = tree();
+    state.branch = name;
+    state.cs = state.heads[name];
+    writeTree(from, tree());
+    save();
+  },
+  update() {
+    const from = tree(), to = state.trees[state.heads[state.branch]];
+    if (pending().some((c) => c.type !== "PR")) fail("There are pending changes in the workspace.");
+    state.cs = state.heads[state.branch];
+    writeTree(from, to);
+    save();
+  },
+  // Not real cm commands: used by tests to act like a teammate or the Unity Editor.
+  "test-remote"() {
+    const next = { ...state.trees[state.heads[state.branch]], [args[0]]: Buffer.from(args[1]).toString("base64") };
+    state.heads[state.branch] = state.next;
+    state.trees[state.next++] = next;
+    save();
+  },
+  "test-move"() { fs.renameSync(abs(args[0]), abs(args[1])); state.moved[args[1]] = args[0]; save(); },
+  "test-delete"() { for (const r of args) { fs.rmSync(abs(r), { recursive: true }); state.deleted.push(...Object.keys(tree()).filter((t) => t === r || t.startsWith(r + "/"))); } save(); },
+};
+(commands[command] ?? (() => fail(`Unknown command: ${command}`)))();

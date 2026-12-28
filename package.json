@@ -1,0 +1,411 @@
+{
+  "name": "unvee",
+  "displayName": "Unvee",
+  "description": "Git-style source control for Unity Version Control (Plastic SCM), right inside VS Code.",
+  "version": "0.1.0",
+  "publisher": "jupi2051",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Jupi2051/Unvee.git"
+  },
+  "bugs": {
+    "url": "https://github.com/Jupi2051/Unvee/issues"
+  },
+  "homepage": "https://github.com/Jupi2051/Unvee#readme",
+  "categories": [
+    "SCM Providers"
+  ],
+  "keywords": [
+    "unity",
+    "unity version control",
+    "uvcs",
+    "plastic scm",
+    "source control"
+  ],
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "main": "./dist/extension.js",
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": false,
+      "description": "Unvee runs the cm command-line tool in your workspace."
+    },
+    "virtualWorkspaces": false
+  },
+  "scripts": {
+    "build": "esbuild src/extension.ts --bundle --outfile=dist/extension.js --external:vscode --format=cjs --platform=node --target=node20 --sourcemap",
+    "watch": "npm run build -- --watch",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "package": "vsce package --no-dependencies",
+    "vscode:prepublish": "npm run typecheck && npm run build -- --minify"
+  },
+  "contributes": {
+    "configuration": {
+      "title": "Unvee",
+      "properties": {
+        "unvee.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Turn Unvee on for this workspace."
+        },
+        "unvee.cmPath": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "markdownDescription": "Full path to the `cm` executable. Leave empty to find it automatically."
+        },
+        "unvee.autoRefresh": {
+          "type": "boolean",
+          "default": true,
+          "description": "Refresh the changes list when files change or the window regains focus."
+        },
+        "unvee.pairMetaFiles": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "Stage and unstage Unity `.meta` files together with their asset."
+        }
+      }
+    },
+    "colors": [
+      {
+        "id": "unvee.modifiedForeground",
+        "description": "Modified files",
+        "defaults": {
+          "dark": "#E2C08D",
+          "light": "#895503",
+          "highContrast": "#E2C08D",
+          "highContrastLight": "#895503"
+        }
+      },
+      {
+        "id": "unvee.addedForeground",
+        "description": "New files",
+        "defaults": {
+          "dark": "#73C991",
+          "light": "#007100",
+          "highContrast": "#73C991",
+          "highContrastLight": "#007100"
+        }
+      },
+      {
+        "id": "unvee.movedForeground",
+        "description": "Moved or renamed files",
+        "defaults": {
+          "dark": "#73C991",
+          "light": "#007100",
+          "highContrast": "#73C991",
+          "highContrastLight": "#007100"
+        }
+      },
+      {
+        "id": "unvee.deletedForeground",
+        "description": "Deleted files",
+        "defaults": {
+          "dark": "#C74E39",
+          "light": "#AD0707",
+          "highContrast": "#C74E39",
+          "highContrastLight": "#AD0707"
+        }
+      }
+    ],
+    "commands": [
+      {
+        "command": "unvee.refresh",
+        "title": "Refresh",
+        "category": "Unvee",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "unvee.commit",
+        "title": "Commit & Push",
+        "category": "Unvee",
+        "icon": "$(check)"
+      },
+      {
+        "command": "unvee.pull",
+        "title": "Pull",
+        "category": "Unvee",
+        "icon": "$(repo-pull)"
+      },
+      {
+        "command": "unvee.switchBranch",
+        "title": "Switch Branch...",
+        "category": "Unvee",
+        "icon": "$(git-branch)"
+      },
+      {
+        "command": "unvee.createBranch",
+        "title": "Create Branch...",
+        "category": "Unvee"
+      },
+      {
+        "command": "unvee.stage",
+        "title": "Stage Changes",
+        "category": "Unvee",
+        "icon": "$(add)"
+      },
+      {
+        "command": "unvee.stageAll",
+        "title": "Stage All Changes",
+        "category": "Unvee",
+        "icon": "$(add)"
+      },
+      {
+        "command": "unvee.unstage",
+        "title": "Unstage Changes",
+        "category": "Unvee",
+        "icon": "$(remove)"
+      },
+      {
+        "command": "unvee.unstageAll",
+        "title": "Unstage All Changes",
+        "category": "Unvee",
+        "icon": "$(remove)"
+      },
+      {
+        "command": "unvee.discard",
+        "title": "Discard Changes",
+        "category": "Unvee",
+        "icon": "$(discard)"
+      },
+      {
+        "command": "unvee.discardAll",
+        "title": "Discard All Changes",
+        "category": "Unvee",
+        "icon": "$(discard)"
+      },
+      {
+        "command": "unvee.openChange",
+        "title": "Open Changes",
+        "category": "Unvee",
+        "icon": "$(compare-changes)"
+      },
+      {
+        "command": "unvee.openFile",
+        "title": "Open File",
+        "category": "Unvee",
+        "icon": "$(go-to-file)"
+      },
+      {
+        "command": "unvee.showLog",
+        "title": "Show Log",
+        "category": "Unvee"
+      },
+      {
+        "command": "unvee.setCmPath",
+        "title": "Set Path to cm...",
+        "category": "Unvee"
+      },
+      {
+        "command": "unvee.retry",
+        "title": "Look for Unity Version Control Again",
+        "category": "Unvee"
+      }
+    ],
+    "menus": {
+      "commandPalette": [
+        {
+          "command": "unvee.refresh",
+          "when": "unvee.active"
+        },
+        {
+          "command": "unvee.commit",
+          "when": "unvee.active"
+        },
+        {
+          "command": "unvee.pull",
+          "when": "unvee.active"
+        },
+        {
+          "command": "unvee.switchBranch",
+          "when": "unvee.active"
+        },
+        {
+          "command": "unvee.createBranch",
+          "when": "unvee.active"
+        },
+        {
+          "command": "unvee.stageAll",
+          "when": "unvee.active"
+        },
+        {
+          "command": "unvee.unstageAll",
+          "when": "unvee.active"
+        },
+        {
+          "command": "unvee.discardAll",
+          "when": "unvee.active"
+        },
+        {
+          "command": "unvee.stage",
+          "when": "false"
+        },
+        {
+          "command": "unvee.unstage",
+          "when": "false"
+        },
+        {
+          "command": "unvee.discard",
+          "when": "false"
+        },
+        {
+          "command": "unvee.openChange",
+          "when": "false"
+        },
+        {
+          "command": "unvee.openFile",
+          "when": "false"
+        }
+      ],
+      "scm/title": [
+        {
+          "command": "unvee.commit",
+          "group": "navigation@1",
+          "when": "scmProvider == unvee"
+        },
+        {
+          "command": "unvee.pull",
+          "group": "navigation@2",
+          "when": "scmProvider == unvee"
+        },
+        {
+          "command": "unvee.refresh",
+          "group": "navigation@3",
+          "when": "scmProvider == unvee"
+        },
+        {
+          "command": "unvee.switchBranch",
+          "group": "1_branch@1",
+          "when": "scmProvider == unvee"
+        },
+        {
+          "command": "unvee.createBranch",
+          "group": "1_branch@2",
+          "when": "scmProvider == unvee"
+        },
+        {
+          "command": "unvee.stageAll",
+          "group": "2_changes@1",
+          "when": "scmProvider == unvee"
+        },
+        {
+          "command": "unvee.unstageAll",
+          "group": "2_changes@2",
+          "when": "scmProvider == unvee"
+        },
+        {
+          "command": "unvee.discardAll",
+          "group": "2_changes@3",
+          "when": "scmProvider == unvee"
+        },
+        {
+          "command": "unvee.showLog",
+          "group": "3_log",
+          "when": "scmProvider == unvee"
+        }
+      ],
+      "scm/resourceGroup/context": [
+        {
+          "command": "unvee.discardAll",
+          "group": "inline@1",
+          "when": "scmProvider == unvee && scmResourceGroup == changes"
+        },
+        {
+          "command": "unvee.stageAll",
+          "group": "inline@2",
+          "when": "scmProvider == unvee && scmResourceGroup == changes"
+        },
+        {
+          "command": "unvee.unstageAll",
+          "group": "inline@2",
+          "when": "scmProvider == unvee && scmResourceGroup == staged"
+        }
+      ],
+      "scm/resourceFolder/context": [
+        {
+          "command": "unvee.discard",
+          "group": "inline@1",
+          "when": "scmProvider == unvee && scmResourceGroup == changes"
+        },
+        {
+          "command": "unvee.stage",
+          "group": "inline@2",
+          "when": "scmProvider == unvee && scmResourceGroup == changes"
+        },
+        {
+          "command": "unvee.unstage",
+          "group": "inline@2",
+          "when": "scmProvider == unvee && scmResourceGroup == staged"
+        }
+      ],
+      "scm/resourceState/context": [
+        {
+          "command": "unvee.openFile",
+          "group": "inline@1",
+          "when": "scmProvider == unvee && scmResourceState != deleted"
+        },
+        {
+          "command": "unvee.discard",
+          "group": "inline@2",
+          "when": "scmProvider == unvee && scmResourceGroup == changes"
+        },
+        {
+          "command": "unvee.stage",
+          "group": "inline@3",
+          "when": "scmProvider == unvee && scmResourceGroup == changes"
+        },
+        {
+          "command": "unvee.unstage",
+          "group": "inline@3",
+          "when": "scmProvider == unvee && scmResourceGroup == staged"
+        },
+        {
+          "command": "unvee.openChange",
+          "group": "navigation@1",
+          "when": "scmProvider == unvee"
+        },
+        {
+          "command": "unvee.openFile",
+          "group": "navigation@2",
+          "when": "scmProvider == unvee && scmResourceState != deleted"
+        },
+        {
+          "command": "unvee.stage",
+          "group": "1_modify@1",
+          "when": "scmProvider == unvee && scmResourceGroup == changes"
+        },
+        {
+          "command": "unvee.unstage",
+          "group": "1_modify@1",
+          "when": "scmProvider == unvee && scmResourceGroup == staged"
+        },
+        {
+          "command": "unvee.discard",
+          "group": "1_modify@2",
+          "when": "scmProvider == unvee && scmResourceGroup == changes"
+        }
+      ]
+    },
+    "viewsWelcome": [
+      {
+        "view": "scm",
+        "when": "unvee.cmMissing",
+        "contents": "This folder uses Unity Version Control, but its command-line tool (cm) wasn't found on this computer.\n[Install Unity Version Control](https://docs.unity.com/en-us/unity-version-control/install-uvcs-cli)\n[Set Path to cm](command:unvee.setCmPath)\n[Try Again](command:unvee.retry)"
+      }
+    ]
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "@types/vscode": "^1.90.0",
+    "@vscode/vsce": "^4.1.1",
+    "esbuild": "^0.28.2",
+    "typescript": "^5.9.3",
+    "vitest": "^5.1.2"
+  }
+}
